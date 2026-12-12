@@ -23,6 +23,9 @@ Written by daijro.
 #include <unordered_map>
 #include <cstring>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include "mozilla/TimeStamp.h"
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -434,6 +437,22 @@ inline SpoofedOS GetSpoofedOS() {
   return os;
 }
 
+// The time a driven input event carries. Windows stamps input with its tick
+// count (GetMessageTime): whole milliseconds that advance 15.625 ms at a time.
+// The tick is read off steady_clock, which every process shares, through an
+// anchor taken once, so gaps between one process's events are exact.
+inline mozilla::TimeStamp InputTimeStamp() {
+  const auto now = mozilla::TimeStamp::Now();
+  if (GetSpoofedOS() != SpoofedOS::Windows) return now;
+  static const auto anchor = std::pair{
+      now, std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now().time_since_epoch())
+               .count()};
+  const double ms = anchor.second + (now - anchor.first).ToMilliseconds();
+  const double tick = std::floor(std::floor(ms / 15.625) * 15.625);
+  return now - mozilla::TimeDuration::FromMilliseconds(ms - tick);
+}
+
 // The ephemeral port range of an OS, which is where its kernel puts a socket
 // bound to port 0. A page sees these ports in WebRTC candidates.
 inline std::optional<std::pair<uint16_t, uint16_t>> SpoofedEphemeralPorts(
@@ -447,6 +466,28 @@ inline std::optional<std::pair<uint16_t, uint16_t>> SpoofedEphemeralPorts(
       return std::pair<uint16_t, uint16_t>{32768, 60999};
     default:
       return std::nullopt;
+  }
+}
+
+// The native line break of the OS an identity presents: "\r\n" on Windows,
+// "\n" on macOS and Linux, and, without an identity, the build's own. A page
+// observes it in a Blob's {endings: "native"} size and in the plain-text
+// serializer's line separators, so it is answered from the presented OS, never
+// the build's -- a Windows identity on a Linux host must report CRLF, as a real
+// Windows Firefox would.
+inline bool NativeLineBreakIsCRLF(SpoofedOS aOS = GetSpoofedOS()) {
+  switch (aOS) {
+    case SpoofedOS::Windows:
+      return true;
+    case SpoofedOS::MacOS:
+    case SpoofedOS::Linux:
+      return false;
+    default:
+#ifdef XP_WIN
+      return true;
+#else
+      return false;
+#endif
   }
 }
 

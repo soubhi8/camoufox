@@ -8,7 +8,7 @@ import shutil
 import pytest
 import yaml
 
-from ci import browser_inputs, release
+from ci import browser_inputs, check_no_driver, release
 from ci._util import read_upstream_sh
 from ci.release import (
     is_gate_check,
@@ -157,7 +157,9 @@ def _git(repo, *args):
 @pytest.fixture
 def library_repo(tmp_path):
     """A repo whose last library release, v0.5.7b1, is tagged on HEAD."""
-    for rel in ("python/src/camoufox/a.py", "docs/a.md", "browser/patches/a.patch", "browser/upstream.sh"):
+    for rel in ("pyproject.toml", "npm/index.js", "npm/package.json", "camoufox/sync_api.py",
+                "camoufox_pin/browser-pin.json", "README.md",
+                "docs/a.md", "browser/patches/a.patch", "browser/upstream.sh"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("a\n")
     _git(tmp_path, "init", "-q", "-b", "main")
@@ -169,7 +171,11 @@ def library_repo(tmp_path):
 
 @pytest.mark.parametrize("changed, publish", [
     ("docs/a.md", False),
-    ("python/src/camoufox/a.py", True),
+    ("README.md", False),
+    ("pyproject.toml", True),  # e.g. a new driver pin
+    ("npm/index.js", True),
+    ("npm/package.json", True),
+    ("camoufox/sync_api.py", True),
     ("browser/patches/a.patch", True),  # a new browser means a new pin
 ])
 def test_a_library_prerelease_is_published_only_when_what_it_ships_changed(library_repo, changed, publish):
@@ -222,56 +228,110 @@ def test_the_source_digest_ignores_the_release_number_and_nothing_else(tmp_path)
     assert browser_inputs.source_digest(root) != before
 
 
-def test_stamp_writes_the_pin_and_every_version(tmp_path, monkeypatch):
-    for name, src in [("PIN_FILE", release.PIN_FILE), ("PYPROJECT", release.PYPROJECT),
-                      ("PACKAGE_JSON", release.PACKAGE_JSON), ("TS_VERSION", release.TS_VERSION)]:
-        dst = tmp_path / src.name
-        shutil.copy(src, dst)
-        monkeypatch.setattr(release, name, dst)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "daijro/camoufox")
-
-    release.cmd_stamp(argparse.Namespace(browser_tag="v156.0.1-beta.33",
-                                         py_version="0.5.8b2", npm_version="0.5.8-beta.2"))
-
-    assert json.loads(release.PIN_FILE.read_text()) == {
-        "tag": "v156.0.1-beta.33", "repo": "daijro/camoufox", "repo_name": "Official",
-        "version": "156.0.1", "build": "beta.33",
-    }
-    assert 'version = "0.5.8b2"' in release.PYPROJECT.read_text()
-    assert json.loads(release.PACKAGE_JSON.read_text())["version"] == "0.5.8-beta.2"
-    assert 'LIBRARY_VERSION = "0.5.8-beta.2"' in release.TS_VERSION.read_text()
+def _wrapper(tmp_path):
+    root = tmp_path / "wrapper"
+    for rel in ("pyproject.toml", *release.PIN_PATHS, "npm/package.json"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(release.REPO_ROOT / rel, root / rel)
+    return root
 
 
-def test_the_pin_and_the_launchers_agree_on_its_format(tmp_path, monkeypatch):
-    """What stamp writes is what pythonlib's loader reads."""
-    import sys
+def test_stamp_writes_the_pin_and_every_version(tmp_path):
+    root = _wrapper(tmp_path)
+    release.stamp_checkout("v156.0.1-beta.33", "0.5.8b2", "0.5.8-beta.2", "daijro/camoufox", root)
 
-    sys.path.insert(0, str(release.REPO_ROOT / "python" / "src"))
-    from camoufox.browser_pin import load_pin
+    for rel in release.PIN_PATHS:  # the PyPI package's and the npm package's
+        assert json.loads((root / rel).read_text()) == {
+            "tag": "v156.0.1-beta.33", "repo": "daijro/camoufox", "repo_name": "Official",
+            "version": "156.0.1", "build": "beta.33",
+        }, rel
+    assert 'version = "0.5.8b2"' in (root / "pyproject.toml").read_text()
+    pkg = json.loads((root / "npm/package.json").read_text())
+    assert pkg["version"] == "0.5.8-beta.2"
+    # Only the wrapper's own version moves; the camoucore pin stays exact.
+    assert release.driver_version(root) == release.driver_version()
 
-    monkeypatch.setattr(release, "PIN_FILE", tmp_path / "browser-pin.json")
-    for name in ("PYPROJECT", "PACKAGE_JSON", "TS_VERSION"):
-        dst = tmp_path / getattr(release, name).name
-        shutil.copy(getattr(release, name), dst)
-        monkeypatch.setattr(release, name, dst)
-    release.cmd_stamp(argparse.Namespace(browser_tag="v156.0.1-beta.33",
-                                         py_version="0.5.8", npm_version="0.5.8"))
-    pin = load_pin(release.PIN_FILE)
+
+def test_stamp_takes_both_versions_or_neither():
+    with pytest.raises(SystemExit):
+        release.cmd_stamp(argparse.Namespace(browser_tag="v156.0.1-beta.33", py_version="0.5.8",
+                                             npm_version=None))
+
+
+def test_the_pin_and_the_driver_agree_on_its_format(tmp_path):
+    """What stamp writes is what the installed driver's loader reads."""
+    browser_pin = pytest.importorskip("camoufox.browser_pin")
+    root = _wrapper(tmp_path)
+    release.stamp_checkout("v156.0.1-beta.33", "0.5.8", "0.5.8", "daijro/camoufox", root)
+    pin = browser_pin.load_pin(root / "camoufox_pin" / "browser-pin.json")
     assert (pin.repo_name, pin.version, pin.build, pin.tag) == \
         ("official", "156.0.1", "beta.33", "v156.0.1-beta.33")
 
 
+def test_the_checked_in_wrapper_is_unpinned_and_pins_one_exact_camoucore():
+    for rel in release.PIN_PATHS:
+        assert json.loads((release.REPO_ROOT / rel).read_text()) == {}, f"{rel} is stamped only by a release"
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-beta\.\d+)?", release.driver_version())
+    # Both extras' lines name camoucore itself, not a renamed or second package.
+    pyproject = (release.REPO_ROOT / "pyproject.toml").read_text()
+    assert re.findall(r'"(camoucore[^"=]*)==', pyproject) == ["camoucore", "camoucore[geoip]"]
+
+
+@pytest.mark.parametrize("py, npm, why", [
+    ('"camoucore>=0.6.0"', "0.6.0", "only ==X.Y.Z"),
+    ('"camoucore==0.6.0"', "^0.6.0", "only an exact"),
+    ('"camoucore==0.6.1"', "0.6.0", "pin one version"),
+])
+def test_a_loose_or_split_camoucore_pin_is_refused(tmp_path, py, npm, why):
+    root = _wrapper(tmp_path)
+    text = (root / "pyproject.toml").read_text()
+    (root / "pyproject.toml").write_text(re.sub(r'"camoucore==[^"]+"', py, text, count=1))
+    pkg = json.loads((root / "npm/package.json").read_text())
+    pkg["dependencies"]["camoucore"] = npm
+    (root / "npm/package.json").write_text(json.dumps(pkg))
+    with pytest.raises(ValueError, match=why):
+        release.driver_version(root)
+
+
+def test_the_two_browser_pins_must_agree(tmp_path):
+    root = _wrapper(tmp_path)
+    (root / release.PIN_PATHS[1]).write_text('{"tag": "v1"}\n')
+    with pytest.raises(ValueError, match="differ"):
+        release.driver_version(root)
+
+
+def test_the_npm_wrapper_keeps_playwright_core_a_peer(tmp_path):
+    root = _wrapper(tmp_path)
+    pkg = json.loads((root / "npm/package.json").read_text())
+    del pkg["peerDependencies"]
+    (root / "npm/package.json").write_text(json.dumps(pkg))
+    with pytest.raises(ValueError, match="playwright-core"):
+        release.driver_version(root)
+
+
+def test_no_wrapper_is_published_against_an_unreleased_driver(tmp_path):
+    root = _wrapper(tmp_path)
+    (root / "ci").mkdir()
+    assert release.wrapper_blocker(root, published=lambda v: []) is None
+    assert "not published on npm" in release.wrapper_blocker(root, published=lambda v: ["npm"])
+    (root / "ci" / "driver-ref").write_text("# a comment\nsome-branch\n")
+    assert "ci/driver-ref names camoucore some-branch" in release.wrapper_blocker(root, published=lambda v: [])
+    (root / "ci" / "driver-ref").write_text("# only a comment\n")
+    assert release.wrapper_blocker(root, published=lambda v: []) is None
+
+
 # The jobs each kind of run skips by design, and the jobs it must reach: a cut
 # (workflow_dispatch), a promotion by a pushed tag, and the train's promotion.
+CAMOUCAT_JOBS = {"build-camoucat", "publish-camoucat-pypi", "publish-camoucat-npm"}
 CHANNELS = {
     "prerelease": ({"promote-browser", "cut"},
                    {"build-browser", "publish-browser", "build-library", "publish-pypi",
-                    "publish-npm", "tag-library"}),
+                    "publish-npm", "tag-library", *CAMOUCAT_JOBS}),
     "stable": ({"tests", "build-browser", "publish-browser", "tag-library", "cut"},
-               {"plan", "build-library", "promote-browser", "publish-pypi", "publish-npm"}),
+               {"plan", "build-library", "promote-browser", "publish-pypi", "publish-npm", *CAMOUCAT_JOBS}),
     "train": ({"tests", "build-browser", "publish-browser"},
               {"plan", "build-library", "promote-browser", "publish-pypi", "publish-npm",
-               "tag-library", "cut"}),
+               "tag-library", "cut", *CAMOUCAT_JOBS}),
 }
 
 
@@ -378,22 +438,43 @@ def test_each_registry_is_published_only_when_its_own_package_changed():
                           .read_text(encoding="utf-8"))["jobs"]
     assert "outputs.publish_pypi == 'true'" in jobs["publish-pypi"]["if"]
     assert "outputs.publish_npm == 'true'" in jobs["publish-npm"]["if"]
-    # npm must not depend on PyPI having published: a TypeScript-only change skips PyPI.
+    # npm must not depend on PyPI having published: an npm-only change skips PyPI.
     assert "needs.publish-pypi.result == 'skipped'" in jobs["publish-npm"]["if"]
-    steps = jobs["build-library"]["steps"]
-    assert any("ci.release lib-diff" in s.get("run", "") for s in steps)
+    action = yaml.safe_load((release.REPO_ROOT / ".github/actions/wrapper/action.yml").read_text(encoding="utf-8"))
+    diff = [s["run"] for s in action["runs"]["steps"] if "ci.release lib-diff" in s.get("run", "")]
+    assert diff and '--package "$NAME"' in diff[0], "each wrapper is compared with its own registry pages"
+    for job in ("build-library", "build-camoucat"):
+        assert any(s.get("uses") == "./.github/actions/wrapper" for s in jobs[job]["steps"]), job
 
 
-def test_the_manifest_declares_the_interface_both_libraries_speak():
-    """Python and TypeScript must refuse the same browsers (#835)."""
+def test_no_camoufox_job_waits_on_camoucat():
+    """camoucat is published beside camoufox; its failure must never stop or
+    half-publish a camoufox release, so nothing camoufox runs needs a camoucat job."""
+    jobs = yaml.safe_load((release.REPO_ROOT / ".github/workflows/release.yml")
+                          .read_text(encoding="utf-8"))["jobs"]
+    camoucat = {name for name in jobs if "camoucat" in name}
+    assert camoucat == CAMOUCAT_JOBS
+    for name, job in jobs.items():
+        needs = job.get("needs", [])
+        needs = {needs} if isinstance(needs, str) else set(needs)
+        if name not in camoucat:
+            assert not needs & camoucat, f"{name} waits on {needs & camoucat}"
+    for name in ("publish-camoucat-pypi", "publish-camoucat-npm"):
+        # Only after camoufox's own publishes went through (or had nothing to do).
+        assert {"publish-pypi", "publish-npm"} <= set(jobs[name]["needs"]), name
+        assert "needs.publish-pypi.result != 'failure'" in jobs[name]["if"], name
+
+
+def test_the_manifest_declares_the_interface_browser_INTERFACE_names():
     interface = release.browser_interface()
     assert release.manifest("v1", "d", "0" * 40)["interface"] == interface
-    ts = (release.REPO_ROOT / "typescript" / "src" / "__version__.ts").read_text(encoding="utf-8")
-    assert re.search(rf"^\s*static readonly INTERFACE: number = {interface};$", ts, re.M), "typescript/src/__version__.ts INTERFACE differs"
-    py = (release.REPO_ROOT / "python" / "src" / "camoufox" / "__version__.py").read_text(encoding="utf-8")
-    ts_min = re.search(r"^\s*static readonly MIN_INTERFACE: number = (\d+);$", ts, re.M)
-    py_min = re.search(r"^\s*MIN_INTERFACE = (\d+)$", py, re.M)
-    assert ts_min and py_min and ts_min[1] == py_min[1], "MIN_INTERFACE differs between the libraries"
+
+
+def test_the_installed_driver_accepts_the_interface_this_tree_builds():
+    """A browser whose interface the driver CI tests with refuses is untestable (#835)."""
+    version = pytest.importorskip("camoufox.__version__")
+    c = version.CONSTRAINTS
+    assert c.MIN_INTERFACE <= release.browser_interface() <= c.INTERFACE
 
 
 def test_a_cut_skips_the_tests_main_already_passed():
@@ -408,3 +489,76 @@ def test_tested_reads_the_gate_on_the_commit(monkeypatch):
     assert release.gate_passed("a" * 40)
     checks["check_runs"][0]["conclusion"] = "failure"
     assert not release.gate_passed("a" * 40)
+
+
+def _alias(tmp_path, stamp=None):
+    src = tmp_path / "camoufox"
+    for rel in ("pyproject.toml", "README.md"):
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(release.REPO_ROOT / rel, src / rel)
+    for d in ("camoufox", release.PIN_PACKAGE, release.NPM_DIR):
+        shutil.copytree(release.REPO_ROOT / d, src / d, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+    if stamp:
+        release.stamp_checkout(*stamp, "daijro/camoufox", src)
+    out = tmp_path / "camoucat"
+    written = release.alias_wrapper("camoucat", out, src)
+    return src, out, written
+
+
+def test_the_camoucat_wrapper_is_the_camoufox_wrapper_renamed(tmp_path):
+    src, out, written = _alias(tmp_path, ("v156.0.1-beta.33", "0.5.8b2", "0.5.8-beta.2"))
+    assert sorted(p.relative_to(out).as_posix() for p in written) == [
+        "README.md", "camoucat/LICENSE", "camoucat/__init__.py", "camoucat/__main__.py",
+        "camoucat_pin/__init__.py", "camoucat_pin/browser-pin.json",
+        "npm/LICENSE", "npm/README.md", "npm/camoucat_pin/browser-pin.json", "npm/cli.js", "npm/index.d.ts",
+        "npm/index.js", "npm/package.json", "pyproject.toml",
+    ]
+    # camoucore's wrapper-init.py names no package, so it is the same file.
+    assert (out / "camoucat/__init__.py").read_bytes() == (src / "camoufox/__init__.py").read_bytes()
+    # What camoucore's check_no_driver holds a wrapper's __main__.py to, for camoucat.
+    assert (out / "camoucat/__main__.py").read_text() == check_no_driver.MAIN.replace("camoufox", "camoucat")
+    assert 'import "camoucore/camoucat/cli.js";' in (out / "npm/cli.js").read_text()
+    assert 'export * from "camoucore/camoucat";' in (out / "npm/index.js").read_text()
+    for rel in ("README.md", "npm/README.md", "camoufox/LICENSE"):
+        assert (out / rel.replace("camoufox/", "camoucat/")).read_bytes() == (src / rel).read_bytes(), rel
+    for rel in release.PIN_PATHS:  # the same stamped pin, which names the repository
+        assert (out / rel.replace("camoufox_pin", "camoucat_pin")).read_bytes() == (src / rel).read_bytes()
+
+    pyproject = (out / "pyproject.toml").read_text()
+    assert re.search(r'^name = "camoucat"$', pyproject, re.M)
+    assert re.search(r'^version = "0.5.8b2"$', pyproject, re.M)
+    assert 'camoucat = "camoucore.camoucat.__main__:cli"' in pyproject
+    requirement = r'"(camoucore(?:\[[^\]]*\])?==[^"]*)"'
+    assert re.findall(requirement, pyproject) == re.findall(requirement, (src / "pyproject.toml").read_text())
+    pkg = json.loads((out / "npm/package.json").read_text())
+    theirs = json.loads((src / "npm/package.json").read_text())
+    assert (pkg["name"], pkg["version"], pkg["bin"]) == ("camoucat", "0.5.8-beta.2", {"camoucat": "cli.js"})
+    assert pkg["dependencies"] == theirs["dependencies"]
+    assert pkg["peerDependencies"] == theirs["peerDependencies"]
+    assert "./camoucat_pin/browser-pin.json" in pkg["exports"]
+    # The repository and the website keep their names.
+    assert pkg["repository"] == theirs["repository"] and pkg["homepage"] == theirs["homepage"]
+    assert 'Repository = "https://github.com/daijro/camoufox"' in pyproject
+    for f in written:
+        if f.name not in release.VERBATIM:
+            text = re.sub(r"https?://\S+", "", f.read_text())
+            assert not re.search(r"\bcamoufox", text), f"{f.relative_to(out)} still names camoufox"
+
+
+def test_alias_is_written_into_a_fresh_directory(tmp_path):
+    (tmp_path / "stale.txt").write_text("x")
+    with pytest.raises(SystemExit):
+        release.cmd_alias(argparse.Namespace(name="camoucat", out=str(tmp_path)))
+
+
+def test_a_version_any_wrapper_name_has_is_never_reused(monkeypatch):
+    registries = {
+        "https://pypi.org/pypi/camoufox/json": {"releases": {"0.5.8b1": []}},
+        "https://registry.npmjs.org/camoufox": {"versions": {"0.5.8-beta.1": {}}},
+        "https://pypi.org/pypi/camoucat/json": {"releases": {"0.0.0": [], "0.5.8b2": []}},
+        "https://registry.npmjs.org/camoucat": {"versions": {"0.0.0": {}}},
+    }
+    monkeypatch.setattr(release, "http_json", lambda url, **_: registries[url])
+    pypi, npm = release.registry_versions(("camoufox", *release.ALIASES))
+    assert plan_prerelease("0.5.8", pypi, npm).py == "0.5.8b3"
+    assert release.registry_versions() == (["0.5.8b1"], ["0.5.8-beta.1"])

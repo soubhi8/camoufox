@@ -51,6 +51,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "ipv4-only-network",
         "locale-explicit-names",
         "media-devices-coherence",
+        "native-line-break",
         "navigation-preconnect-proxied",
         "offscreen-webgl2-follows-canvas",
         "spoofed-voice-speaks",
@@ -71,15 +72,15 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "worker-config-reads",
     ),
     "automation": (
+        "about-pages-load",
         "addons-install-once",
+        "closed-page-released",
         "context-process-isolation",
         "debug-logging-off",
         "driver-stack-frames",
         "fonts-ready-driver",
         "force-scope-access",
-        "humanize-edge-deadlock",
-        "humanize-mouse-trajectory",
-        "humanize-pacing",
+        "humanize",
         "input-ack-backstop",
         "isolated-evaluate",
         "long-press-no-link-preview",
@@ -91,32 +92,40 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "noop-mousemove-deadlock",
         "occluded-window-active",
         "pointer-lock-offscreen",
+        "screencast-follows-scroll",
         "screenshot-canvas-release",
         "socks5-proxy-auth",
+        "tab-switch-budget",
         "trusted-events",
         "ubo-lists-frozen",
         "visible-automation-cues",
         "webdriver-bidi-tabs",
+        "worker-promise-attach",
     ),
     "parity": (
+        "bare-launch-host-fonts",
         "certificate-revocations",
         "contentaccessible-parity",
+        "context-proxy-browser-traffic",
         "css-device-size-fractional",
-        "driven-click-hold",
-        "driven-click-throughput",
-        "driven-dblclick-gap",
+        "driven-click-count",
         "driven-drag-gtk",
         "driven-evaluate-globals",
         "driven-fill-paste",
         "driven-global-order",
+        "driven-input-timestamp-grid",
+        "driven-key-repeat",
         "driven-move-coalescing",
+        "driven-move-device-pixels",
         "driven-page-real-focus",
+        "driven-right-click-order",
         "driven-wheel-notches",
         "enterprise-policies",
         "firefox-version-pin",
         "getter-cost-parity",
         "gfx-probes-packaged",
         "headless-software-webgl",
+        "home-directory-hidden",
         "juggler-initial-blank-context",
         "juggler-input-gate",
         "nimbus-without-normandy",
@@ -195,12 +204,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
 
     env = {
+        # The guards drive the browser through the installed camoufox driver,
+        # which resolves the binary from this variable rather than a packaged install.
         "CAMOUFOX_EXECUTABLE_PATH": str(binary),
-        # The guards drive the browser through the Python package, which resolves
-        # the binary from this variable rather than a packaged install.
-        "PYTHONPATH": os.pathsep.join(
-            filter(None, [str(REPO_ROOT / "python" / "src"), os.environ.get("PYTHONPATH", "")])
-        ),
     }
 
     selected = [

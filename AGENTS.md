@@ -21,8 +21,12 @@ it, so there is one set of rules. Edit them here.
 
 ## Before you write a function
 
-Search for an existing implementation first: `python/src/camoufox/`, `ci/`,
-`browser/scripts/` and `browser/additions/`. If something close
+Search for an existing implementation first: `ci/`, `browser/scripts/` and
+`browser/additions/`, and for launcher code the drivers in
+[CamouBrowser/camoucore](https://github.com/CamouBrowser/camoucore). Launcher changes
+(Python and TypeScript, fingerprints, the CLI, the MCP server) are made there,
+never here: this repository holds the browser patches, the build and the
+release wrapper. If something close
 exists, extend it rather than forking it. Duplicated logic is a serious defect
 here, because the copies drift and a fingerprint built from two drifting copies
 is detectable.
@@ -54,7 +58,7 @@ is in it, and they will not ask what a file was for.
   Fail loudly instead.
 - **Check real data before inventing a value.** Every spoofed value must be
   something a real device reports. Take it from the recorded distributions
-  (fpgen, `python/src/camoufox/*.json`), not from memory.
+  (fpgen, the driver's data files in camoucore), not from memory.
 - **Read the provider's docs** before writing against a third-party API or a
   Firefox internal. Never infer an endpoint, pref or field from memory.
 - **Comments say why, in a sentence or two.** Simple code needs none. A longer
@@ -71,7 +75,17 @@ is in it, and they will not ask what a file was for.
   both.
 - **No flakes.** An intermittent failure means something is non-deterministic.
   Fix that behaviour. Never retry, loosen a threshold or skip the test to get
-  green.
+  green. A timing check measures what the browser did, never the driver's
+  sleep: the browser sees a `wait_for_timeout(n)` as n ms plus the driver's
+  and its own latency, which is unbounded on a loaded runner. Bound such a
+  quantity on one side (at least what n ms allows), and check order with
+  event order (nothing after the keyup), not with counts. A guard that waits
+  for something to be freed or settle polls to a deadline instead of
+  sleeping a fixed time. A guard that fails only on a loaded runner may be
+  showing a real difference from Firefox under load (driven key repeats
+  burst where Firefox skips them): compare stock Firefox under the same load
+  before deciding the check is wrong. Before trusting a fix, run the guard
+  many times on the CI runners, and break the code it guards to see it fail.
 - **A missing prerequisite fails in CI; it never passes as a skip.** A skip
   reads as green, so a job that forgot to install something passes having
   tested nothing.
@@ -126,14 +140,14 @@ persist a change there as a patch, never as an edit to that tree.
 | `browser/` | The browser build: `Makefile`, `upstream.sh`, `multibuild.py`, `Dockerfile`, and the directories below. |
 | `browser/patches/` | Diffs applied to Firefox: one per behaviour at the top level, plus `playwright/`, `librewolf/` and `ghostery/`. Browser behaviour changes here. |
 | `browser/additions/camoucfg/` | The C++ config layer. `MaskConfig.hpp` reads `CAMOU_CONFIG`, which the patches consult. |
-| `browser/additions/juggler/` | Camoufox's Juggler, Playwright's Firefox protocol. The page agent runs in an isolated world. `input/` holds the Cursory cursor trajectories. |
+| `browser/additions/juggler/` | Camoufox's Juggler, Playwright's Firefox protocol. The page agent runs in an isolated world. `input/` holds `MouseDispatch.js` (every synthesized mouse event) and `HumanDelay.js`; the browser adds no humanization of its own ([`docs/humanize.md`](docs/humanize.md)). |
 | `browser/settings/` | `camoufox.cfg` (prefs), `properties.json` (every config key and its type; a key the browser stops reading is marked `removed`, never deleted). |
 | `browser/scripts/` | `patch.py` applies patches and writes the mozconfig; `copy-additions.sh`, `package.py`, `install-deps.sh`, font tooling. |
 | `browser/assets/` | Mozconfigs, README images. |
 | `browser/bundle/` | The per-OS `fontconfig/` files and `FONTS-README.txt`. The fonts are a release asset (`make fonts-extract`), pinned by `browser/scripts/data/font-bundle.json`. |
 | `browser/tests/` | Browser test suites (below): `build-tester/`, `native/`, `service/`, `playwright/`. |
-| `python/` | The `camoufox` PyPI package (`pythonlib`), the reference launcher. It draws identities with [fpgen](https://github.com/scrapfly/fingerprint-generator), checks them with `coherence.py`, and launches the binary. Source in `src/camoufox/`, tests in `tests/`. |
-| `typescript/` | The `camoufox` npm package, a port of the Python launcher. |
+| `browser/INTERFACE` | The launch interface this build speaks. A driver accepts a range of it ([`ci/README.md`](ci/README.md#the-driver)). |
+| `pyproject.toml`, `camoufox/`, `camoufox_pin/`, `npm/` | The `camoufox` release wrapper on PyPI and npm: camoucore's launcher (`camoucore.camoufox`) under the `camoufox` name, one alias `__init__.py` for every module, an exact `camoucore` pin, and the browser pin that `release.yml` stamps. MIT (`camoufox/LICENSE`, `npm/LICENSE`). No launcher code: `ci/check_no_driver.py` fails a PR that adds any, and `ci/check_wrapper.py` checks an install against camoucore ([`ci/README.md`](ci/README.md#the-driver)). `release.yml` also publishes it as `camoucat`, generated by `python3 -m ci.release alias`, never checked in. |
 | `ci/` | The test pipeline (below). `ci/tribal-rules.yml` holds the settled decisions. |
 | `docs/` | Design notes and maintenance guides. |
 
@@ -199,8 +213,6 @@ change while you work:
 |---|---|
 | Patches, C++, Juggler | `python3 -m ci.run_build_tester --binary <camoufox-bin>` (the anti-detect suite) and `python3 -m ci.run_patch_guards --binary <camoufox-bin>` (one guard per shipped behaviour, in three groups: `--group spoofing|automation|parity`) |
 | Automation behaviour | `make -C browser tests`, the upstream Playwright suite with `ci/skiplist.yml` applied |
-| `python/` | `python3 -m ci.run_pythonlib` |
-| `typescript/` | `python3 -m ci.run_typescript` (add `--browser <camoufox-bin>` for the end-to-end half) |
 | `ci/` itself | `python3 -m pytest ci/tests -q` |
 
 - **`browser/tests/playwright/` is not a fork of Playwright's tests.** It holds
@@ -215,8 +227,11 @@ change while you work:
 
 # Using Camoufox
 
-The package READMEs are the full reference: every launch option, the CLI, and
-examples ([Python](python/README.md), [TypeScript](typescript/README.md)). Every
+The drivers are the `camoufox` packages on PyPI and npm (`pip install
+"camoufox[geoip]"`, `npm i camoufox`), the launcher in the `camoucore`
+package under the `camoufox` name. Its source, issues and docs, the
+full reference for every launch option, the CLI and examples, are in
+[CamouBrowser/camoucore](https://github.com/CamouBrowser/camoucore). Every
 config key and its type is in
 [`browser/settings/properties.json`](browser/settings/properties.json). Keep
 this section in step with the launcher options.
@@ -242,6 +257,7 @@ this section in step with the launcher options.
 - **Use `geoip=True` with a proxy.** Without it the timezone and locale are the identity's, not the proxy's, and a warning is printed.
 - **`page.evaluate` is isolated.** It cannot read globals the page defined. Use `main_world_eval=True` and prefix the script with `mw:`. Without the option, a `mw:` evaluate fails with "Main world evaluation is disabled". `mw:` cannot return a handle (`evaluate_handle`).
 - **Leave the viewport alone.** When the window size is spoofed, new pages default to `no_viewport=True`; forcing a `viewport` asks the window to resize to something the identity does not claim.
+- **The OS counts clicks and repeats keys.** A press's `detail` follows the identity's OS, not `click_count`: presses count up only when quick and in place (`dblclick` is). A key held with `keyboard.down` repeats until `keyboard.up`, with that OS's delay and interval ([docs/input-dispatch.md](docs/input-dispatch.md#click-count)).
 - **`is_mobile` is ignored** (with a warning). Camoufox has desktop identities only.
 - **Persistent contexts** need `persistent_context=True` and `user_data_dir`, and cannot be served by `launch_server`.
 - **`headless="virtual"`** needs Linux, `Xvfb` and `setpriv` from util-linux (`CannotFindXvfb`, `VirtualDisplayNotSupported` otherwise). Xvfb has no GPU, so canvas and WebGL render in software and the identity reports `llvmpipe`.

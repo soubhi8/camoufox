@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 const {Helper} = ChromeUtils.importESModule('resource://gre/modules/juggler/Helper.js');
+const {usesSystemProxy} = ChromeUtils.importESModule('resource://gre/modules/juggler/SystemProxy.js');
 const {Preferences} = ChromeUtils.importESModule("resource://gre/modules/Preferences.sys.mjs");
 const {ContextualIdentityService} = ChromeUtils.importESModule("moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs");
 const {NetUtil} = ChromeUtils.importESModule('resource://gre/modules/NetUtil.sys.mjs');
@@ -18,10 +19,11 @@ const {setTimeout, clearTimeout} = ChromeUtils.importESModule("resource://gre/mo
 // The per-ack deadline in MouseDispatch.js covers the await that has actually
 // caused all four shipped deadlocks, and apz-repaints-flushed and
 // juggler-drag-finalized share it, but other unbounded waits are reachable
-// from a single slot -- TabSwitchDone below, the drag path's dragover waits,
-// and the cross-process dispatchDragEvent sends all have the same shape. None
-// of them has failed yet. Bounding only the wait that has already bitten us
-// is the posture that produced those four fixes, so bound the slot itself too.
+// from a single slot -- TabSwitchDone, the drag path's dragover waits,
+// and the cross-process dispatchDragEvent sends all have the same shape, and
+// a TabSwitchDone that never fires wedges the chain (#1092). Bounding only the
+// wait that has already bitten us is the posture that produced those four
+// fixes, so bound the slot itself too.
 //
 // Sized as a backstop, not a tuning knob: with a 5s ack deadline a legitimate
 // worst-case input slot approaches 10s, so this must sit well clear of that.
@@ -110,22 +112,16 @@ function recordProxied(owner) {
   Services.prefs.getDefaultBranch('network.dns.').setBoolPref('disablePrefetch', true);
 }
 
-// A system proxy is not in network.proxy.* either, and a content process
-// cannot ask the OS for it.
-function usesSystemProxy() {
-  if (Services.prefs.getIntPref('network.proxy.type') !== 5)
+// Whether a channel was made for a page (a document, a frame, a worker), as
+// opposed to the browser's own traffic, which has no browsing context and the
+// system principal.
+function belongsToPage(loadInfo) {
+  if (!loadInfo)
     return false;
-  const settings = Cc['@mozilla.org/system-proxy-settings;1'].getService(Ci.nsISystemProxySettings);
-  if (settings.PACURI)
+  if (loadInfo.browsingContextID || loadInfo.workerAssociatedBrowsingContextID)
     return true;
-  try {
-    return settings.getProxyForURI('https://camoufox.invalid/', 'https', 'camoufox.invalid', 443) !== 'DIRECT';
-  } catch (e) {
-    // This is how Linux answers when no proxy is set.
-    if (e.result === Cr.NS_ERROR_FAILURE)
-      return false;
-    throw e;
-  }
+  const principal = loadInfo.loadingPrincipal || loadInfo.triggeringPrincipal;
+  return !!principal && !principal.isSystemPrincipal;
 }
 
 // Camoufox: every juggler browser context is a Firefox container. A PUBLIC
@@ -268,7 +264,10 @@ export class TargetRegistry {
     this._proxiesWithClashingAuthCacheKeys = new Set();
     this._browserProxy = null;
     this._launchProxyAuth = readLaunchProxyAuth();
-    if (usesSystemProxy())
+    // A system proxy is not in network.proxy.* either, and a content process
+    // cannot ask the OS for it.
+    const systemProxySettings = Cc['@mozilla.org/system-proxy-settings;1']?.getService(Ci.nsISystemProxySettings);
+    if (usesSystemProxy(Services.prefs.getIntPref('network.proxy.type'), systemProxySettings))
       recordProxied('browser');
 
     // Cleanup containers from previous runs (if any)
@@ -467,13 +466,29 @@ export class TargetRegistry {
   }
 
   getProxyInfo(channel) {
-    const originAttributes = channel.loadInfo && channel.loadInfo.originAttributes;
+    const loadInfo = channel.loadInfo;
+    const originAttributes = loadInfo && loadInfo.originAttributes;
     const browserContext = originAttributes ? this.browserContextForUserContextId(originAttributes.userContextId) : null;
     // Prefer context proxy and fallback to browser-level proxy.
-    const proxyInfo = (browserContext && browserContext._proxy) || this._browserProxy;
+    let proxyInfo = (browserContext && browserContext._proxy) || this._browserProxy;
+    // Camoufox: with proxies on contexts only, the browser's own traffic (the
+    // push websocket every context shares, media plugin update checks) went
+    // out direct, from this machine's address. It takes the newest proxied
+    // context's proxy instead. A page's own request keeps its context's choice.
+    if (!proxyInfo && !belongsToPage(loadInfo))
+      proxyInfo = this._newestContextProxy();
     if (!proxyInfo || proxyInfo.bypass.some(domainSuffix => channel.URI.host.endsWith(domainSuffix)))
       return null;
     return proxyInfo;
+  }
+
+  _newestContextProxy() {
+    let newest = null;
+    for (const browserContext of this._browserContextIdToBrowserContext.values()) {
+      if (browserContext._proxy)
+        newest = browserContext._proxy;
+    }
+    return newest;
   }
 
   defaultContext() {
@@ -670,11 +685,6 @@ export class PageTarget {
     // to disallow concurrent tab switching.
     const result = globalTabAndWindowActivationChain.then(async () => {
       this._window.focus();
-      if (tabBrowser.selectedTab !== this._tab) {
-        const promise = helper.awaitEvent(ownerWindow, 'TabSwitchDone');
-        tabBrowser.selectedTab = this._tab;
-        await promise;
-      }
       const notificationsPopup = muteNotificationsPopup ? this._linkedBrowser?.ownerDocument.getElementById('notification-popup') : null;
       notificationsPopup?.style.setProperty('pointer-events', 'none');
       try {
@@ -682,13 +692,35 @@ export class PageTarget {
         const expired = new Promise(resolve => {
           timer = setTimeout(() => resolve(kSlotExpired), kActivationSlotBudgetMs);
         });
+        // The tab switch is inside the budget: a TabSwitchDone that never
+        // fires must not wedge the chain, and its listener goes with the slot.
+        let onSwitched;
+        let entered = false;
+        const run = async () => {
+          if (tabBrowser.selectedTab !== this._tab) {
+            const switched = new Promise(resolve => {
+              onSwitched = () => resolve();
+              ownerWindow.addEventListener('TabSwitchDone', onSwitched, {once: true});
+            });
+            tabBrowser.selectedTab = this._tab;
+            await switched;
+          }
+          entered = true;
+          return callback();
+        };
         try {
-          if (await Promise.race([callback(), expired]) === kSlotExpired) {
+          if (await Promise.race([run(), expired]) === kSlotExpired) {
             dump(`[juggler] WARN activation-chain slot exceeded ` +
                  `${kActivationSlotBudgetMs}ms; advancing the chain without it\n`);
+            // The command never ran, so it must not report success; the chain
+            // still advances (it swallows this rejection below).
+            if (!entered)
+              throw new Error(`Tab switch did not complete within ${kActivationSlotBudgetMs}ms`);
           }
         } finally {
           clearTimeout(timer);
+          if (onSwitched)
+            ownerWindow.removeEventListener('TabSwitchDone', onSwitched);
         }
       } finally {
         notificationsPopup?.style.removeProperty('pointer-events');
@@ -1179,10 +1211,11 @@ export class PageTarget {
 
       // drawSnapshot rejects with NS_ERROR_LOSS_OF_SIGNIFICANT_DATA while a
       // navigation is in flight. Drop that frame rather than ending the video.
+      // No rect: the visible viewport. A rect is of the document, so one at
+      // the origin draws the top of the page however far it has scrolled.
       let snapshot;
       try {
-        snapshot = await windowGlobal.drawSnapshot(
-          new DOMRect(0, 0, rect.width, rect.height), scale, 'rgb(255,255,255)');
+        snapshot = await windowGlobal.drawSnapshot(null, scale, 'rgb(255,255,255)');
       } catch (e) {
         return;
       }

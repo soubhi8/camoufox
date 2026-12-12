@@ -7,6 +7,7 @@
 const {Helper} = ChromeUtils.importESModule('resource://gre/modules/juggler/Helper.js');
 const {NetUtil} = ChromeUtils.importESModule('resource://gre/modules/NetUtil.sys.mjs');
 const { ChannelEventSinkFactory } = ChromeUtils.importESModule("resource://gre/modules/juggler/ChannelEventSink.sys.mjs");
+const {TargetRegistry} = ChromeUtils.importESModule('resource://gre/modules/juggler/TargetRegistry.js');
 
 
 const Cc = Components.classes;
@@ -189,6 +190,8 @@ class NetworkRequest {
     if (this.redirectedFromId) {
       // Redirects are not interceptable.
       this._sendOnRequest(false);
+      // Everything this request needs from the previous one is inherited above.
+      redirectedFrom._releaseReferences();
     }
   }
 
@@ -303,14 +306,17 @@ class NetworkRequest {
   promptAuth(aChannel, level, authInfo) {
     if (authInfo.flags & Ci.nsIAuthInformation.PREVIOUS_FAILED)
       return false;
-    const pageNetwork = this._pageNetwork;
-    if (!pageNetwork)
-      return false;
     let credentials = null;
     if (authInfo.flags & Ci.nsIAuthInformation.AUTH_PROXY) {
+      // Camoufox: answered from the channel's proxy, not its page, so traffic
+      // no page owns (the push connection a context's proxy carries) can
+      // authenticate too.
       const proxy = this._networkObserver._targetRegistry.getProxyInfo(aChannel);
       credentials = proxy ? {username: proxy.username, password: proxy.password} : null;
     } else {
+      const pageNetwork = this._pageNetwork;
+      if (!pageNetwork)
+        return false;
       credentials = pageNetwork._target.browserContext().httpCredentials;
     }
     if (!credentials)
@@ -456,10 +462,29 @@ class NetworkRequest {
         pageNetwork._responseStorage.addResponseBody(this, body);
       this._sendOnRequestFinished();
     } else {
+      // A request that ended part-way (NS_ERROR_NET_PARTIAL_TRANSFER from a
+      // dropped connection, say) still delivered the bytes the page read, so
+      // keep them retrievable by Network.getResponseBody; requestfailed still
+      // reports the error. Storing nothing when no chunk arrived keeps the
+      // empty-body "not found" behaviour for requests that never sent data.
+      const pageNetwork = this._pageNetwork;
+      if (pageNetwork && this._responseBodyChunks.length)
+        pageNetwork._responseStorage.addResponseBody(this, this._responseBodyChunks.join(''));
       this._sendOnRequestFailed(aStatusCode);
     }
 
     delete this._responseBodyChunks;
+    this._releaseReferences();
+  }
+
+  // Gecko keeps a connection's notificationCallbacks (this object) until the
+  // connection closes, so a finished request must not hold its page, window or
+  // response bodies (Playwright's fix, microsoft/playwright#42747).
+  _releaseReferences() {
+    this.httpChannel = undefined;
+    this._originalListener = undefined;
+    this._pageNetwork = undefined;
+    this._interceptedChannel = undefined;
   }
 
   _shouldIntercept() {
@@ -696,7 +721,22 @@ export class NetworkObserver {
       helper.addObserver(this._onResponse.bind(this, true /* fromCache */), 'http-on-examine-cached-response'),
       helper.addObserver(this._onResponse.bind(this, true /* fromCache */), 'http-on-examine-merged-response'),
       helper.addObserver(this._onServiceWorkerResponse.bind(this), 'service-worker-synthesized-response'),
+      helper.on(targetRegistry, TargetRegistry.Events.TargetDestroyed, this._onTargetDestroyed.bind(this)),
     ];
+  }
+
+  // A request lets go of its page when its channel stops (_releaseReferences). A channel
+  // cancelled while it is suspended -- by an extension's blocking webRequest listener, say
+  // uBlock Origin's while it loads its lists -- does not stop until it is resumed, and the
+  // request held its closed page in the meantime: target, browser and response bodies.
+  _onTargetDestroyed(target) {
+    const pageNetwork = target[pageNetworkSymbol];
+    if (!pageNetwork)
+      return;
+    for (const request of [...this._channelToRequest.values(), ...this._expectedRedirect.values()]) {
+      if (request._pageNetwork === pageNetwork)
+        request._pageNetwork = undefined;
+    }
   }
 
   _expectRedirect(channelId, previous) {

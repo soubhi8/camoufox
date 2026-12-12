@@ -1,4 +1,6 @@
-<img src="https://camoufox.com/static/banner.svg" align="center">
+<p align="center">
+  <img src="browser/assets/CamoufoxLogo.svg" alt="Camoufox" width="160">
+</p>
 
 <h1 align="center">Camoufox</h1>
 
@@ -11,7 +13,6 @@
   <a href="https://pepy.tech/projects/camoufox"><img src="https://static.pepy.tech/personalized-badge/camoufox?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads" alt="Total Downloads"</a>
   <a href="https://pepy.tech/projects/camoufox"><img src="https://static.pepy.tech/personalized-badge/camoufox?period=monthly&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads%2Fmonth" alt="Monthly Downloads"></a>
     <a href="https://pepy.tech/projects/camoufox"><img src="https://static.pepy.tech/personalized-badge/camoufox?period=weekly&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads%2Fweek" alt="Weekly Downloads"></a>
-<h4>⚠️ This project is under development. It may not be suitable for stable production use. ⚠️</h4>
 </div>
 
 ---
@@ -99,27 +100,6 @@ Get 10% off Byteful Residential Bandwidth with the code: CAMOUFOX10
       • 📡 70M+ residential, mobile & ISP proxy IPs tracked across 200+ providers<br>
       • ⚡ <40ms API responses — vet IPs inline before your scraper uses them<br>
       Check your IPs: <a href="https://layer3intel.com/?utm_source=github&utm_medium=sponsoring&utm_campaign=camoufox">https://layer3intel.com</a>
-    </td>
-  </tr>
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://proxyempire.io/?ref=camoufox&utm_source=github&utm_medium=paid_referral&utm_campaign=open_source_sponsorship&utm_content=camoufox" target="_blank">
-        <img width="380" alt="proxyempire" src="https://github.com/user-attachments/assets/d1c5f849-5cb0-4aff-b48c-530bda2ee03f"/>
-      </a>
-    </td>
-    <td valign="middle">
-      <b>🚀 Camoufox × ProxyEmpire</b><br>
-      Running Camoufox? Your proxy layer decides whether you scale — or get blocked.<br>
-      <a href="https://proxyempire.io/?ref=camoufox&utm_source=github&utm_medium=paid_referral&utm_campaign=open_source_sponsorship&utm_content=camoufox">ProxyEmpire</a> delivers:<br>
-      • 🌍 30M+ Residential IPs (170+ countries)<br>
-      • 📱 4G/5G Mobile Proxies<br>
-      • 🔄 Rotating & Sticky Sessions<br>
-      • ⚡ Unlimited Concurrent Sessions<br>
-      • 🎯 Precise geo-targeting<br>
-      • HTTP, HTTPS & SOCKS5 Support<br>
-      Built for scraping, automation, and high-stealth workflows.<br>
-      <b>🔥 Exclusive Offer</b> - Use code <b>Camoufox50</b><br>
-      Get <b>50% recurring discount</b> (not just first month). Upgrade your proxies. Reduce bans. Scale properly
     </td>
   </tr>
   <tr>
@@ -328,7 +308,7 @@ Camoufox is intended to be used with rotating proxies (preferably residential IP
       🔥 <strong>Unlimited Residential Proxies — from $58/day</strong><br>
       <strong>🎁 Use PAY2 for 10% OFF all recharges!</strong><br>
       Also available: Rotating Residential and Mobile Proxies.<br>
-      👉 <a href="https://okkproxy.com/?utm_source=camoufox&utm_medium=camoufox&ref=camoufox">Visit NiuProxy<a>
+      👉 <a href="https://okkproxy.com/?utm_source=camoufox&utm_medium=camoufox&ref=camoufox">Visit OkkProxy<a>
     </td>
   </tr>
 </table>
@@ -346,9 +326,24 @@ an automation layer the page cannot see.
 
 | Package | Install | Docs |
 |---|---|---|
-| Python | `pip install -U "camoufox[geoip]"` | [`python/README.md`](python/README.md) |
-| TypeScript / Node.js | `npm install camoufox playwright-core` | [`typescript/README.md`](typescript/README.md) |
+| Python ([PyPI](https://pypi.org/project/camoufox/)) | `pip install -U "camoufox[geoip]"` | [Python driver README](https://github.com/CamouBrowser/camoucore/blob/main/python/camoufox/docs/README.md) |
+| TypeScript / Node.js ([npm](https://www.npmjs.com/package/camoufox)) | `npm install camoufox playwright-core` | [TypeScript driver README](https://github.com/CamouBrowser/camoucore/blob/main/typescript/camoufox/docs/README.md) |
 | AI coding agents | | [`AGENTS.md`](AGENTS.md#using-camoufox) |
+
+This repository builds the browser. The drivers that launch it, the Python
+and TypeScript launchers, are developed in
+[CamouBrowser/camoucore](https://github.com/CamouBrowser/camoucore) and
+published there in the one `camoucore` package, as `camoucore.camoufox` (npm:
+`camoucore/camoufox`); report driver bugs
+[there](https://github.com/CamouBrowser/camoucore/issues). The `camoufox`
+packages on PyPI and npm are released from this repository: each is that
+launcher under the `camoufox` name, pins one exact `camoucore` and records the
+browser release it was tested with (`camoufox_pin/browser-pin.json`), so
+`import camoufox` and the `camoufox` command are camoucore's, and `camoufox
+fetch` installs that browser. The same package is also published as
+`camoucat`, the name Camoufox is moving to: `pip install camoucat` and
+`npm i camoucat` install the same launcher and browser, as `import camoucat`
+and the `camoucat` command.
 
 ## Quick start
 
@@ -397,7 +392,7 @@ match the exit IP. For many identities in one browser, use `NewContext()`.
 flowchart TB
     YOU(["Your Playwright code"])
 
-    subgraph L["Launcher: python/ or typescript/"]
+    subgraph L["Launcher: the camoufox driver (camoucore)"]
         FP["fpgen<br/>draws a real device"] --> CO["coherence.py<br/>rejects impossible combinations"]
         CO --> ID[["Identity"]]
         GEO["geoip<br/>timezone, locale, WebRTC IP"] --> ID
@@ -480,7 +475,7 @@ Left as stock Firefox has it, on purpose:
 
 | Trait | What a page sees | Why it is not spoofed |
 |---|---|---|
-| Canvas pixels | What the GPU and fonts produce. As in stock Firefox, each context's PNG exports (`toDataURL`, `toBlob`) carry a per-session `deBG` chunk; the pixels themselves are untouched. On the host's OS the identity claims the host's GPU, so the pixels agree with it; on another OS readback returns random data, as `privacy.resistFingerprinting` does in LibreWolf ([the canvas on another OS](python/README.md#the-canvas-on-another-os)) | Stock Firefox does not perturb pixels in its default configuration, so noise would only mark the browser as a spoofer ([`canvas-is-not-noised`](ci/tribal-rules.yml)) |
+| Canvas pixels | What the GPU and fonts produce. As in stock Firefox, each context's PNG exports (`toDataURL`, `toBlob`) carry a per-session `deBG` chunk; the pixels themselves are untouched. On the host's OS the identity claims the host's GPU, so the pixels agree with it; on another OS readback returns random data, as `privacy.resistFingerprinting` does in LibreWolf ([the canvas on another OS](https://github.com/CamouBrowser/camoucore/blob/main/python/camoufox/docs/README.md#the-canvas-on-another-os)) | Stock Firefox does not perturb pixels in its default configuration, so noise would only mark the browser as a spoofer ([`canvas-is-not-noised`](ci/tribal-rules.yml)) |
 | Text widths | What the font really measures | The same font on the same OS measures the same everywhere; widths no real machine produces are a fingerprint ([`no-glyph-spacing-noise`](ci/tribal-rules.yml)) |
 | Audio render (`OfflineAudioContext`, `AnalyserNode`) | What the host CPU computes, the same in every context and every launch | Stock Firefox renders one value per CPU architecture, whatever the OS, sound card or sample rate, so a noised value is one no real machine produces ([`audio-is-not-noised`](ci/tribal-rules.yml)) |
 
@@ -513,7 +508,7 @@ That is the default. These options override it:
 
 Noise is set per browser, not per context. Without it, every `NewContext()`
 claims the host's OS. Details are in
-[the canvas on another OS](python/README.md#the-canvas-on-another-os).
+[the canvas on another OS](https://github.com/CamouBrowser/camoucore/blob/main/python/camoufox/docs/README.md#the-canvas-on-another-os).
 
 ### Hiding automation
 
@@ -530,6 +525,7 @@ claims the host's OS. Details are in
 | A SOCKS5 proxy with a username and password works, for the launch and per context: the launcher hands the credentials to Juggler, which Playwright alone refuses | Launcher, Juggler |
 | Headless reports a fine pointer, like a desktop | `force-default-pointer` patch |
 | `mouse.wheel()` turns notches, as a physical wheel does: 100 px is one notch, each its own event with a native tick | Juggler, `wheel-native-ticks` patch |
+| A press's click count is the identity's OS's, counted from the presses before it; Playwright's `click_count` is ignored. A held key repeats with that OS's delay and interval | Juggler |
 | Juggler's debugger leaves no side effects content can observe | `debugger-invisible-to-content` patch |
 | A stack the page captures while a driver call runs its code (`focus`, `dispatch_event`, an `mw:` evaluate) holds only the page's frames, never Juggler's, the isolated world's or the code the `mw:` evaluate compiled; a page function's `caller` is never driver code | Juggler, `debugger-invisible-to-content` patch |
 | Code an `mw:` evaluate runs is named after the document, as an inline script is, never `debugger eval code` | Juggler, `debugger-invisible-to-content` patch |
@@ -543,7 +539,7 @@ claims the host's OS. Details are in
 
 | Feature | How to use it | Where |
 |---|---|---|
-| Human cursor movement, replayed from 2356 recordings of real people ([Cursory](https://github.com/Vinyzu/cursory)) | `humanize=True`, or a number of seconds to cap each move | Juggler `input/` |
+| Human input: none in the browser. Each Playwright input call is one native event of the identity's OS; humanization is the driver's | `humanize=True` runs myuri in the driver; `myuri(part=fn)` replaces any of its parts | [Human input](#human-input) |
 | Run code in the page's own world | `main_world_eval=True`, then `page.evaluate("mw:...")` | Juggler |
 | Finish animations at once so Playwright never waits | `config={"instantAnimations": True}` (detectable; warns) | `no-css-animations` patch |
 | Read closed shadow roots | `config={"forceScopeAccess": True}` | `shadow-root-bypass` patch |
@@ -574,7 +570,7 @@ claims the host's OS. Details are in
 | Block images, WebRTC or WebGL | `block_images`, `block_webrtc`, `block_webgl` |
 | The host's GPU on the host's OS; random canvas readback, as in LibreWolf, on another OS | default; `canvas_noise=True` or `False` to choose |
 
-The full option list is in the [Python README](python/README.md#launch-options).
+The full option list is in the [Python driver README](https://github.com/CamouBrowser/camoucore/blob/main/python/camoufox/docs/README.md#launch-options).
 
 ### Debloat
 
@@ -612,22 +608,110 @@ and anti-bot vendors look for the one that does not. File a
 [detection report](https://github.com/daijro/camoufox/issues/new?template=camoufox-detected.md)
 when you find one.
 
-## Human cursor
+## Human input
 
-<img src="browser/assets/humanize-cursor.svg" alt="Cursor paths Camoufox produced with humanize=True, replayed at their recorded speed" width="900">
+The browser does not humanize input. Each Playwright input call reaches the page
+as one event of the shape a real device gives stock Firefox: a `mouse.move` is
+one move, a click is a press and a release, `mouse.wheel(dx, dy)` is one wheel
+event in whole notches (Linux and Windows: 100 px a notch, carried in that one
+event as a fast spin of a notched wheel can be; macOS: one event of 16 px lines),
+and `fill()` is Firefox's own paste. The browser adds no timing, paths, pacing or
+randomness of its own, so how human the input looks is up to the driver: send the
+moves, notches and keys a person would, at a person's times
+([docs/input-dispatch.md](docs/input-dispatch.md) has each event's shape per OS).
 
-Each dot is a `mousemove` event the page received from six `page.mouse.move()`
-calls with `humanize=True`, shown at the speed it arrived; close dots mean the
-hand slowed down. `browser/scripts/cursor-demo.py` regenerates the figure.
+The `humanize` option picks an engine per channel, run in your own process:
 
-Camoufox does not compute its cursor paths. It picks one of Cursory's 2356
-recorded human movements that suits the move, morphs it onto the start and end
-points, and replays it with the recording's own timing, including pauses and
-overshoots. It ships [cursory-js](https://github.com/JWriter20/cursory-js), a
-TypeScript port that reproduces the Python original exactly, at
-`browser/additions/juggler/input/cursory/`. **Cursory is LGPLv3-or-later, not
-MPL-2.0 like the rest of the browser**; see
-[`NOTICE`](browser/additions/juggler/input/cursory/NOTICE).
+```python
+from camoufox.humanize import myuri, raw
+
+Camoufox(humanize=True)   # myuri() on every channel
+Camoufox(humanize={"scroll": raw(), "seed": 1234})
+Camoufox(humanize={"settings": {"mouse": {"speed_factor": 2}, "typing": {"wpm": 90}}})
+```
+
+![A Linux identity with humanize on: myuri fills a form, types two lines, clicks buttons and scrolls to one 1800 px down](browser/assets/humanize.gif)
+
+<sub>A Linux identity with `humanize={"seed": 7}`, recorded at real speed. The red trail and the rings are drawn by the page from the mouse events it received.</sub>
+
+- `myuri()` is [myuri](https://github.com/JWriter20/Myuri)'s smart actions, fitted
+  to recordings of people on each OS and drawn for the launch identity's OS: the
+  path, the press, the typing and the wheel turns, and the decisions around a
+  click (scroll the element into view, choose the point, check that the press
+  lands, try again when it does not). Both packages depend on it, pinned to the
+  release they were tested with.
+- `cursory()` is another name for `myuri()`: myuri runs cursory's paths.
+- `raw()` is Playwright as it is.
+- A channel a dict leaves out is `myuri()`. `humanize=None` or `False`, the
+  default, is `raw()` everywhere.
+- `settings` are [myuri's settings](https://github.com/JWriter20/Myuri#settings): mouse, scroll and typing speed,
+  overshoot, typing mistakes and pauses. Pass any subset; the rest keep myuri's
+  defaults, and an unknown key raises `ValueError` before launch. The `seed`
+  draws one person around them, each speed within ±`variation` (0.2) of the
+  value set; `{"variation": 0}` plays them exactly.
+
+The engine decides when each event happens; the browser decides what each event
+looks like for the identity's OS ([docs/humanize.md](docs/humanize.md)).
+
+### Replacing a part: `myuri(part=fn)`
+
+Each piece of myuri is a part you can replace with a function of yours, in your own process (Python below; TypeScript in [its README](https://github.com/CamouBrowser/camoucore/blob/main/typescript/camoufox/docs/README.md#replacing-a-part)). The rest stay myuri's, so a scroll of your own still serves myuri's clicks, and your move still ends where myuri presses.
+
+```python
+import asyncio
+
+from camoufox.async_api import AsyncCamoufox
+from camoufox.humanize import myuri
+
+async def my_move(page, x, y, *, default, rng, play):
+    await asyncio.sleep(0.1 + 0.2 * rng())            # a pause to look, then myuri's path
+    await default()
+
+async def my_into_view(page, locator, *, default, rng, play):
+    await locator.scroll_into_view_if_needed()        # Playwright's own scroll
+    # or: await default() for myuri's wheel turns
+
+async with AsyncCamoufox(humanize={
+    "mouse": myuri(move=my_move),
+    "scroll": myuri(into_view=my_into_view),
+    "settings": {"typing": {"wpm": 70}},
+    "seed": 1234,
+}) as browser:
+    page = await browser.new_page()
+    await page.set_content('<button id="submit" style="margin-top:3000px">Send</button>')
+    await page.locator("#submit").click()             # my_into_view, then myuri's click after my pause
+```
+
+| Channel | Part | Called as | myuri's part |
+|---|---|---|---|
+| `mouse` | `move` | `fn(page, x, y, ...)` | a path from the cursor to (x, y) |
+| | `press` | `fn(page, button, click_count, ...)` | the dwell, then each press and its hold |
+| | `point` | `fn(page, box, attempt, ...)`, returns `(x, y)` | where in the element's visible box to aim; `attempt` counts the misses |
+| | `reaches` | `fn(page, locator, x, y, pressing, ...)`, returns `None` or why it misses | whether a press at (x, y) lands on the element: not covered, enabled |
+| `scroll` | `into_view` | `fn(page, locator, ...)` | wheel turns until the element is in view, waiting for each scroll to land |
+| | `wheel` | `fn(page, dx, dy, ...)` | one scroll split into wheel notches |
+| `keyboard` | `type` | `fn(page, text, ...)` | keys at a person's rhythm, with the mistakes they make |
+| | `key` | `fn(page, key, ...)` | one key or chord (`"Enter"`, `"Control+a"`) |
+
+Every part is also called with `default`, `rng` and `play`, as keywords:
+
+- `default(*args)` runs myuri's part, with the same arguments when given none. A part that only adjusts myuri wraps it.
+- `rng()` returns a float in [0, 1) from the humanize seed's stream: one stream per browser, the same numbers in Python and TypeScript.
+- `play(steps)` dispatches steps at their times, in ms from the start of the call: `("move", x, y, t)`, `("down" | "up", button, t)`, `("wheel", dx, dy, t)` (one wheel event each), `("key", key, "down" | "up", t)`, `("text", text, t)` (pasted, as `keyboard.insert_text` is). It waits until each step is due on a monotonic clock rather than sleeping between steps, so a slow round trip delays one step and never adds up. Bad steps raise `ValueError` before anything is sent.
+- Playwright calls inside a part are Playwright's own: `page.mouse.move` in a move part moves the mouse once.
+- With the sync API a part is a plain function, and `default` and `play` return their result; with the async API they return awaitables, and the part may be `async`. Exceptions reach the caller unchanged.
+
+What each channel drives:
+
+| Channel | For |
+|---|---|
+| `mouse` | `Mouse.move`/`click`/`dblclick`; `click`, `dblclick`, `hover`, `check`, `uncheck` on a `Page`, `Frame` or `Locator`, and the click that focuses a field before `fill` |
+| `keyboard` | `Keyboard.type`/`press`; `fill`, `type`, `press` on a `Page`, `Frame` or `Locator`, and `Locator.press_sequentially` |
+| `scroll` | `Mouse.wheel`, `Locator.scroll_into_view_if_needed`, and bringing an element into view before a pointer action, fill or typing |
+
+- A click that never reaches its element raises Playwright's `TimeoutError` at the call's timeout, naming what covers the point. `trial=True` goes to Playwright alone, and `force=True` skips the reach check.
+- `ElementHandle` methods, `tap`, `drag_and_drop` and `drag_to` are Playwright's own.
+- The wrappers belong to the browser `Camoufox()` launched: other browsers in the same process are untouched. For a browser from `connect()`, launch it without humanize and call `camoufox.humanize.attach(browser, humanize, os)` with its identity's OS. Over a network each event is a round trip, so the launcher warns (`humanize_remote`). `launch_server()` refuses any engine but `raw()`.
 
 # Building the browser
 
@@ -775,9 +859,9 @@ flowchart TD
 | Part | Licence |
 |---|---|
 | The browser (`browser/`: patches, additions, settings, build system) | [MPL-2.0](LICENSE), the licence of the Firefox source it modifies |
-| Vendored Cursory trajectories | LGPLv3-or-later ([`NOTICE`](browser/additions/juggler/input/cursory/NOTICE)) |
-| Python package | MIT ([`python/LICENSE`](python/LICENSE)) |
-| TypeScript package | MIT ([`typescript/LICENSE`](typescript/LICENSE)); includes a port of NumPy's pairwise summation ([notice](typescript/THIRD_PARTY_NOTICES.md)) and depends on [`fpgen-js`](https://www.npmjs.com/package/fpgen-js) (Apache-2.0) and [`python-random`](https://www.npmjs.com/package/python-random) |
+| The `camoufox` release wrapper (`pyproject.toml`, `camoufox/`, `camoufox_pin/`, `npm/`) | MIT, like the driver it installs ([`camoufox/LICENSE`](camoufox/LICENSE), shipped in both packages); it adds no code to that driver |
+| Python driver | MIT ([camoucore](https://github.com/CamouBrowser/camoucore/blob/main/python/LICENSE)) |
+| TypeScript driver | MIT ([camoucore](https://github.com/CamouBrowser/camoucore/blob/main/typescript/LICENSE)); depends on [`camoucore`](https://github.com/CamouBrowser/camoucore) (MIT; carries a port of NumPy's pairwise summation, with its notice), [`fpgen-js`](https://www.npmjs.com/package/fpgen-js) (Apache-2.0) and [`python-random`](https://www.npmjs.com/package/python-random) |
 
 ## Thanks
 
@@ -786,7 +870,7 @@ flowchart TD
 | [LibreWolf](https://gitlab.com/librewolf-community/browser/source) | Debloat patches and the original build system |
 | [BetterFox](https://github.com/yokoffing/BetterFox) | Speed and debloat preferences |
 | [Ghostery](https://github.com/ghostery/user-agent-desktop) | Debloat reference ([disable onboarding](browser/patches/ghostery/Disable-Onboarding-Messages.patch)) |
-| [Vinyzu/cursory](https://github.com/Vinyzu/cursory) | The recorded human mouse movements behind `humanize=True`, vendored via [cursory-js](https://github.com/JWriter20/cursory-js) |
+| [Vinyzu/cursory](https://github.com/Vinyzu/cursory) | The recorded human mouse movements behind `humanize=True`, which [myuri](https://github.com/JWriter20/Myuri) replays (via [cursory-js](https://github.com/JWriter20/cursory-js) in TypeScript) |
 | [riflosnake/HumanCursor](https://github.com/riflosnake/HumanCursor) | The Bézier cursor Camoufox used before Cursory |
 | [scrapfly/fingerprint-generator](https://github.com/scrapfly/fingerprint-generator) (fpgen) | The device distribution identities are drawn from |
 | [CreepJS](https://github.com/abrahamjuliot/creepjs), [Browserleaks](https://browserleaks.com), [BrowserScan](https://www.browserscan.net/) | Leak testing |
